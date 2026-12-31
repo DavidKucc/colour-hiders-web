@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>colour hiders</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0b0f18; color: #dfe6f2; font: 18px/1.5 "Segoe UI", system-ui, sans-serif; overflow: hidden; }
+  #hra { display: block; width: 100vw; height: 100vh; outline: none; }
+  #nacitani { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; background: #0b0f18; }
+  h1 { margin: 0; font-size: 44px; letter-spacing: 2px; }
+  h1 b:nth-child(1) { color: #ff5a52; } h1 b:nth-child(2) { color: #ffcc33; }
+  #pruh { width: min(420px, 76vw); height: 14px; border-radius: 7px; background: #1c2434; overflow: hidden; }
+  #pruh i { display: block; height: 100%; width: 0; border-radius: 7px; background: linear-gradient(90deg, #ff5a52, #ffcc33, #46d18a, #4a90ff); }
+  #zprava { min-height: 1.5em; max-width: 640px; text-align: center; color: #9fb0cc; }
+  #cela { position: fixed; right: 14px; top: 14px; padding: 8px 14px; border: 1px solid #ffffff30; border-radius: 9px; background: #0b0f18b0; color: #dfe6f2; font: inherit; font-size: 15px; cursor: pointer; display: none; }
+</style>
+</head>
+<body>
+<canvas id="hra" tabindex="-1"></canvas>
+<div id="nacitani">
+  <h1><b>COLOUR</b> <b>HIDERS</b></h1>
+  <div id="pruh"><i></i></div>
+  <div id="zprava">Načítám hru…</div>
+</div>
+<button id="cela">Celá obrazovka</button>
+<script>
+// Prohlížeč skryté kartě přestane posílat snímky. Zakladatel drží hru všem,
+// takže by ji jeho přepnutí jinam zaseklo úplně všem. Časovač ve workeru
+// se nebrzdí, proto hru na pozadí pohání on. Pozná se to podle toho, že
+// snímky přestaly chodit: zakryté okno se za skryté ne vždycky prohlásí.
+(function () {
+  var nativni = window.requestAnimationFrame.bind(window);
+  var cekaji = new Map(), cislo = 0, objednano = false, naposled = 0, pozadi = false;
+  function snimek(t) {
+    var ted = Array.from(cekaji.values());
+    cekaji.clear();
+    naposled = performance.now();
+    ted.forEach(function (f) { f(t); });
+  }
+  function objednej() {
+    if (objednano) return;
+    objednano = true;
+    nativni(function (t) { objednano = pozadi = false; snimek(t); });
+  }
+  window.requestAnimationFrame = function (f) { cekaji.set(++cislo, f); objednej(); return cislo; };
+  window.cancelAnimationFrame = function (id) { cekaji.delete(id); };
+  var w = new Worker(URL.createObjectURL(new Blob(["setInterval(function(){postMessage(0)},33)"], { type: "text/javascript" })));
+  // Poprvé se čeká déle, ať se neplete do běžného zaškobrtnutí. Jakmile je jasné,
+  // že prohlížeč hru zastavil, jede se naplno - jinak by zakladatel na pozadí
+  // zpomaloval zprávy všem.
+  w.onmessage = function () {
+    if (!cekaji.size || performance.now() - naposled < (pozadi ? 25 : 60)) return;
+    pozadi = true;
+    snimek(performance.now());
+  };
+})();
+
+var platno = document.getElementById("hra"), zprava = document.getElementById("zprava");
+var cela = document.getElementById("cela");
+
+// Mezerník, šipky ani Alt nesmí hýbat stránkou nebo otevírat nabídku prohlížeče
+window.addEventListener("keydown", function (e) {
+  if (e.key === "Alt" || e.key === " " || e.key === "Tab" || e.key === "'" || e.key === "/") e.preventDefault();
+});
+
+// Myš bez zrychlení z Windows, stejně jako v exe. Kde to nejde, stačí obyčejná.
+var zamkni = Element.prototype.requestPointerLock;
+platno.requestPointerLock = function () {
+  var p = zamkni.call(platno, { unadjustedMovement: true });
+  if (!p || !p.catch) return p;
+  return p.catch(function (e) { if (e.name === "NotSupportedError") return zamkni.call(platno); }).catch(function () {});
+};
+platno.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+
+// Zavření karty (Ctrl+W) by uprostřed kola odpojilo hráče, u zakladatele všechny
+window.addEventListener("beforeunload", function (e) { if (window.hraBezi) { e.preventDefault(); e.returnValue = ""; } });
+
+cela.onclick = function () {
+  document.documentElement.requestFullscreen().then(function () {
+    // Bez zámku klávesnice by ESC jen vypnul celou obrazovku a do hry nedošel
+    if (navigator.keyboard && navigator.keyboard.lock) navigator.keyboard.lock(["Escape"]).catch(function () {});
+  });
+  platno.focus();
+};
+// Tlačítko jen v menu, při hře by leželo přes HUD
+function ukazCelou() { cela.style.display = document.fullscreenElement || document.pointerLockElement ? "none" : "block"; }
+document.addEventListener("fullscreenchange", ukazCelou);
+document.addEventListener("pointerlockchange", ukazCelou);
+
+function chyba(text) { document.getElementById("nacitani").style.display = "flex"; document.getElementById("pruh").style.display = "none"; zprava.textContent = text; }
+
+if (/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent)) chyba("Hra potřebuje klávesnici a myš, otevři ji na počítači.");
+else {
+  var s = document.createElement("script");
+  s.src = "Build/5336a4b2c43054286fd70b1faa467eee.loader.js";
+  s.onerror = function () { chyba("Hru se nepodařilo stáhnout. Zkus stránku načíst znovu."); };
+  s.onload = function () {
+    createUnityInstance(platno, {
+      dataUrl: "Build/547ff79eb1c40d13d576b6df73a1d3e6.data.unityweb",
+      frameworkUrl: "Build/f5ee650635af499aff8ce64afda11f1d.framework.js.unityweb",
+      codeUrl: "Build/704a1941259e6bde4f3bee9821611575.wasm.unityweb",
+      streamingAssetsUrl: "StreamingAssets",
+      companyName: "DavidKucc",
+      productName: "colour hiders",
+      productVersion: "0.1.0",
+      showBanner: function (text, typ) { if (typ === "error") chyba(text); else console.warn(text); }
+    }, function (k) {
+      document.querySelector("#pruh i").style.width = (100 * k) + "%";
+      if (k > 0.89) zprava.textContent = "Spouštím…";
+    }).then(function (u) {
+      window.unity = u;
+      document.getElementById("nacitani").style.display = "none";
+      cela.style.display = "block";
+      platno.focus();
+    }).catch(function (e) { chyba("Hra se nespustila: " + e); });
+  };
+  document.body.appendChild(s);
+}
+</script>
+</body>
+</html>
